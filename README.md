@@ -46,6 +46,16 @@ Kur shton ose zëvendëson një foto statike, rindërto kopjet dhe bëj commit e
 python manage.py build_responsive_images
 ```
 
+## Siguria dhe faqet e gabimeve
+
+- Të gjitha të dhënat sensitive (`DJANGO_SECRET_KEY`, databaza, email-i) lexohen nga mjedisi. Shiko `.env.example` për listën e plotë. `.env`, `db.sqlite3`, `media/` dhe `logs/` nuk shkojnë në Git.
+- `DEBUG` është i fikur si parazgjedhje. Pa `DJANGO_DEBUG=True` aplikacioni kërkon `DJANGO_SECRET_KEY` dhe refuzon çelësat e dobët (nën 50 karaktere ose `django-insecure-…`).
+- Para publikimit, me variablat e prodhimit të vendosura, ekzekuto `python manage.py check --deploy`. Rezultati duhet të jetë "no issues".
+- Faqet e personalizuara: `404.html`, `500.html`, `403.html`, `403_csrf.html` (forma pa token CSRF) dhe `400.html`. Me `DJANGO_DEBUG=True` mund t'i shohësh te `/preview-errors/404/`, `/preview-errors/500/`, `/preview-errors/403/`, `/preview-errors/csrf/` dhe `/preview-errors/400/`.
+- Gabimet ruhen te `logs/errors.log`, dhe me `DJANGO_ADMINS` dërgohen edhe me email. Vizitori nuk sheh kurrë detaje teknike.
+- Formulari i kontaktit pranon deri në 5 mesazhe në 10 minuta nga e njëjta IP (`CONTACT_RATE_LIMIT`, `CONTACT_RATE_WINDOW`).
+- Header-a sigurie: Content-Security-Policy (pa skripte inline), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`.
+
 ## Testet
 
 ```sh

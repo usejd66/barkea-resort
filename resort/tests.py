@@ -5,6 +5,7 @@ import tempfile
 from unittest import mock
 
 from django.core import mail
+from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -29,13 +30,21 @@ def _image_bytes(width=1200, height=900, image_format='JPEG', color=(79, 111, 82
     return buffer.getvalue()
 
 
+class SiteTestCase(TestCase):
+    """Pastron cache-in para çdo testi, që kufiri i formularit të kontaktit të mos ndikojë te testet e tjera."""
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+
+
 def _put_media(name, **kwargs):
     """Shkruan një foto të vërtetë në media (të përkohshme) dhe kthen emrin e saj."""
     default_storage.delete(name)
     return default_storage.save(name, ContentFile(_image_bytes(**kwargs)))
 
 
-class PublicPagesTests(TestCase):
+class PublicPagesTests(SiteTestCase):
     def test_public_pages_render(self):
         for url in ('/', '/about/', '/villas/', '/gallery/', '/location/', '/contact/'):
             with self.subTest(url=url):
@@ -86,7 +95,7 @@ class PublicPagesTests(TestCase):
         self.assertEqual(response.status_code, 404)
 
 
-class ContactRequestTests(TestCase):
+class ContactRequestTests(SiteTestCase):
     def test_contact_form_loads_client_validation_and_accessible_required_fields(self):
         response = self.client.get('/contact/')
         html = response.content.decode()
@@ -260,7 +269,7 @@ class ContactRequestTests(TestCase):
 
 
 @override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
-class ResortContentTests(TestCase):
+class ResortContentTests(SiteTestCase):
     def test_existing_villas_features_and_gallery_are_preloaded(self):
         self.assertEqual(Villa.objects.count(), 4)
         self.assertEqual(VillaType.objects.count(), 4)
@@ -414,7 +423,7 @@ class ResortContentTests(TestCase):
                 self.assertEqual(response.status_code, 200)
 
 
-class ResponsiveImageTests(TestCase):
+class ResponsiveImageTests(SiteTestCase):
     def test_hero_offers_webp_sizes_and_keeps_original_as_fallback(self):
         response = self.client.get('/')
         html = response.content.decode()
@@ -469,7 +478,7 @@ def _make_villa(name, area=200, bedrooms=3, rooms='3+1', published=True, villa_t
     )
 
 
-class DynamicTemplatesTests(TestCase):
+class DynamicTemplatesTests(SiteTestCase):
     """Detyra 14: përmbajtja vjen nga databaza dhe faqet ndajnë komponentë të përbashkët."""
 
     def test_pages_share_base_layout_and_components(self):
@@ -543,7 +552,7 @@ class DynamicTemplatesTests(TestCase):
         self.assertContains(detail, 'Lake Villa description.')
 
 
-class LeadFormVillaTests(TestCase):
+class LeadFormVillaTests(SiteTestCase):
     """Detyra 15: formulari ruan edhe vilën që e intereson klientin."""
 
     valid_data = {
@@ -608,7 +617,7 @@ class LeadFormVillaTests(TestCase):
         self.assertContains(response, 'Okazion - Tirane')
 
 
-class VillaSearchFilterTests(TestCase):
+class VillaSearchFilterTests(SiteTestCase):
     """Detyra 16: kërkimi dhe filtrimi i vilave sipas karakteristikave."""
 
     def _names(self, query=''):
@@ -701,7 +710,7 @@ class VillaSearchFilterTests(TestCase):
 
 
 @override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
-class StaticMediaConfigTests(TestCase):
+class StaticMediaConfigTests(SiteTestCase):
     """Detyra 17: ngarkimi, organizimi, validimi dhe fallback-u i fotove."""
 
     def _upload(self, name='Pool View.jpg', **kwargs):
@@ -763,7 +772,8 @@ class StaticMediaConfigTests(TestCase):
 
     def test_pages_replace_images_that_fail_to_load(self):
         response = self.client.get('/')
-        self.assertContains(response, "img.src = '/static/image/placeholder.svg'")
+        self.assertContains(response, 'data-image-fallback="/static/image/placeholder.svg"')
+        self.assertContains(response, 'src="/static/js/image-fallback.js')
 
     # --- Validimi ------------------------------------------------------------------------
 
@@ -883,3 +893,175 @@ class StaticMediaConfigTests(TestCase):
         self.assertContains(changelist, 'src="/static/image/villas/type-d.jpg"')
         self.assertContains(change, 'Current photo')
         self.assertContains(change, 'JPG, PNG or WebP, up to 10 MB, at least 1000px wide.')
+
+
+# --- Detyra 18: URL-të e testeve (faqet e projektit + një faqe që shkakton gabim 500) ------
+
+def _broken_view(request):
+    raise RuntimeError('Simulated server error with secret detail XYZ-123')
+
+
+from django.urls import include, path  # noqa: E402
+
+urlpatterns = [
+    path('boom/', _broken_view),
+    path('', include('barkea_project.urls')),
+]
+
+
+class SecurityValidationTests(SiteTestCase):
+    """Detyra 18: trajtimi i gabimeve, CSRF, header-at e sigurisë dhe konfigurimi."""
+
+    valid_contact = {
+        'fullname': 'Test Visitor',
+        'email': 'visitor@example.com',
+        'phone': '+355 69 123 4567',
+        'message': 'I would like to schedule a visit.',
+    }
+
+    # --- Faqet e gabimeve -------------------------------------------------------------------
+
+    def test_unknown_page_shows_custom_404_without_technical_details(self):
+        response = self.client.get('/this-page-does-not-exist/')
+
+        self.assertEqual(response.status_code, 404)
+        self.assertTemplateUsed(response, '404.html')
+        self.assertContains(response, 'Page not found', status_code=404)
+        self.assertContains(response, 'Back to Home', status_code=404)
+        self.assertNotContains(response, 'Traceback', status_code=404)
+        self.assertNotContains(response, 'urlpatterns', status_code=404)
+
+    @override_settings(ROOT_URLCONF='resort.tests')
+    def test_server_error_shows_custom_500_and_hides_the_error(self):
+        client = Client(raise_request_exception=False)
+        with self.assertLogs('django.request', level='ERROR') as logs:
+            response = client.get('/boom/')
+
+        self.assertEqual(response.status_code, 500)
+        self.assertContains(response, 'Something went wrong on our side', status_code=500)
+        self.assertNotContains(response, 'XYZ-123', status_code=500)
+        self.assertNotContains(response, 'RuntimeError', status_code=500)
+        # Gabimi i vërtetë logohet për zhvilluesin.
+        self.assertIn('XYZ-123', '\n'.join(logs.output))
+
+    def test_error_previews_are_disabled_in_production(self):
+        self.assertEqual(self.client.get('/preview-errors/404/').status_code, 404)
+
+    # --- CSRF -----------------------------------------------------------------------------
+
+    def test_contact_form_without_csrf_token_is_rejected_with_friendly_page(self):
+        client = Client(enforce_csrf_checks=True)
+        with self.assertLogs('resort.views', level='WARNING'):
+            response = client.post('/contact/', self.valid_contact)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertTemplateUsed(response, '403_csrf.html')
+        self.assertContains(response, 'Your session has expired', status_code=403)
+        self.assertNotContains(response, 'CSRF token', status_code=403)
+        self.assertEqual(ContactRequest.objects.count(), 0)
+
+    def test_contact_form_with_csrf_token_is_accepted(self):
+        client = Client(enforce_csrf_checks=True)
+        page = client.get('/contact/')
+        token = page.context['csrf_token']
+
+        response = client.post('/contact/', {**self.valid_contact, 'csrfmiddlewaretoken': str(token)})
+
+        self.assertRedirects(response, '/contact/')
+        self.assertEqual(ContactRequest.objects.count(), 1)
+
+    # --- Validimi dhe kufizimi ----------------------------------------------------------------
+
+    @override_settings(CONTACT_RATE_LIMIT=3)
+    def test_contact_form_limits_repeated_submissions(self):
+        for _ in range(3):
+            self.assertRedirects(self.client.post('/contact/', self.valid_contact), '/contact/')
+
+        with self.assertLogs('resort.views', level='WARNING'):
+            response = self.client.post('/contact/', self.valid_contact)
+
+        self.assertEqual(response.status_code, 429)
+        self.assertContains(response, 'Please wait a few minutes', status_code=429)
+        self.assertEqual(ContactRequest.objects.count(), 3)
+
+    def test_invalid_submissions_do_not_use_up_the_limit(self):
+        for _ in range(8):
+            self.client.post('/contact/', {**self.valid_contact, 'email': 'not-an-email'})
+
+        self.assertRedirects(self.client.post('/contact/', self.valid_contact), '/contact/')
+
+    def test_user_input_is_escaped_in_pages(self):
+        response = self.client.get('/villas/', {'q': '<script>alert(1)</script>'})
+
+        self.assertNotContains(response, '<script>alert(1)</script>')
+        self.assertContains(response, '&lt;script&gt;alert(1)&lt;/script&gt;')
+
+    # --- Header-at e sigurisë -----------------------------------------------------------------
+
+    def test_security_headers_are_sent(self):
+        response = self.client.get('/')
+
+        self.assertEqual(response['X-Frame-Options'], 'DENY')
+        self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(response['Referrer-Policy'], 'strict-origin-when-cross-origin')
+        self.assertEqual(response['Cross-Origin-Opener-Policy'], 'same-origin')
+        csp = response['Content-Security-Policy']
+        self.assertIn("default-src 'self'", csp)
+        self.assertIn("object-src 'none'", csp)
+        self.assertIn("frame-ancestors 'none'", csp)
+        self.assertNotIn("script-src 'self' 'unsafe-inline'", csp)
+
+    def test_pages_have_no_inline_scripts(self):
+        import re
+
+        for url in ('/', '/villas/', '/gallery/', '/contact/', '/location/', '/about/'):
+            with self.subTest(url=url):
+                html = self.client.get(url).content.decode()
+                self.assertEqual(re.findall(r'<script(?![^>]*\bsrc=)[^>]*>', html), [])
+
+    def test_cookies_are_protected(self):
+        from django.conf import settings
+
+        self.assertTrue(settings.SESSION_COOKIE_HTTPONLY)
+        self.assertTrue(settings.CSRF_COOKIE_HTTPONLY)
+
+    # --- Konfigurimi (SECRET_KEY, DEBUG) ---------------------------------------------------
+
+    def _load_settings(self, **env):
+        import os
+        import subprocess
+        import sys
+
+        clean_env = {
+            key: value for key, value in os.environ.items()
+            if not key.startswith('DJANGO_')
+        }
+        clean_env.update(env)
+        return subprocess.run(
+            [sys.executable, '-c', 'import barkea_project.settings as s; print(s.DEBUG, s.SESSION_COOKIE_SECURE, s.CSRF_COOKIE_SECURE)'],
+            capture_output=True, text=True, env=clean_env,
+        )
+
+    def test_debug_is_off_and_secret_key_required_by_default(self):
+        result = self._load_settings()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Set DJANGO_SECRET_KEY', result.stderr)
+
+        # Në prodhim: DEBUG fikur dhe cookies vetëm përmes HTTPS.
+        result = self._load_settings(DJANGO_SECRET_KEY='x' * 60)
+        self.assertEqual(result.stdout.strip(), 'False True True')
+
+    def test_weak_secret_key_is_refused_in_production(self):
+        result = self._load_settings(DJANGO_SECRET_KEY='django-insecure-short')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('too weak', result.stderr)
+
+    def test_no_secrets_are_committed(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parent.parent
+        ignored = (root / '.gitignore').read_text()
+        for entry in ('.env', 'db.sqlite3', '/media/', '/logs/'):
+            self.assertIn(entry, ignored)
+        settings_source = (root / 'barkea_project' / 'settings.py').read_text()
+        self.assertNotIn('django-insecure-', settings_source.replace("startswith('django-insecure')", ''))

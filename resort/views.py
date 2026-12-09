@@ -3,10 +3,12 @@ from smtplib import SMTPException
 
 from django.conf import settings
 from django.contrib import messages
+from django.core.cache import cache
 from django.core.mail import EmailMessage
 from django.db.models import Max, Min, Q
-from django.http import Http404
+from django.http import Http404, HttpResponseServerError
 from django.shortcuts import redirect, render
+from django.template import loader
 
 from .forms import ContactRequestForm, VillaFilterForm
 from .media import has_image, image_source, image_url
@@ -15,6 +17,10 @@ from .models import GalleryImage, Villa
 logger = logging.getLogger(__name__)
 
 CONTACT_SUCCESS_MESSAGE = 'Thank you! Your message has been received.'
+CONTACT_RATE_LIMIT_MESSAGE = (
+    'You have sent several messages in a short time. Please wait a few minutes and try again, '
+    'or call us directly.'
+)
 
 
 def _published_villas():
@@ -191,10 +197,40 @@ def _send_contact_notification(contact_message):
         logger.error('Contact notification email was not accepted by the email backend.')
 
 
+def _client_ip(request):
+    # REMOTE_ADDR vendoset nga serveri dhe nuk mund të falsifikohet nga vizitori (si X-Forwarded-For).
+    return request.META.get('REMOTE_ADDR', 'unknown')
+
+
+def _contact_rate_key(request):
+    return f'contact-rate:{_client_ip(request)}'
+
+
+def _contact_rate_exceeded(request):
+    """Detyra 18: kufizon dërgimet nga e njëjta IP (p.sh. 5 mesazhe në 10 minuta)."""
+    return cache.get(_contact_rate_key(request), 0) >= settings.CONTACT_RATE_LIMIT
+
+
+def _count_contact_submission(request):
+    key = _contact_rate_key(request)
+    if cache.add(key, 1, timeout=settings.CONTACT_RATE_WINDOW):
+        return
+    try:
+        cache.incr(key)
+    except ValueError:  # çelësi skadoi ndërkohë
+        cache.add(key, 1, timeout=settings.CONTACT_RATE_WINDOW)
+
+
 def contact_view(request):
+    status = 200
     if request.method == 'POST':
         form = ContactRequestForm(request.POST)
-        if form.is_valid():
+        if _contact_rate_exceeded(request):
+            logger.warning('Contact form rate limit reached for %s.', _client_ip(request))
+            messages.error(request, CONTACT_RATE_LIMIT_MESSAGE)
+            status = 429
+        elif form.is_valid():
+            _count_contact_submission(request)
             if form.is_spam():
                 # Bot-et marrin të njëjtën përgjigje, por asgjë nuk ruhet.
                 logger.info('Discarded contact submission caught by honeypot.')
@@ -210,4 +246,27 @@ def contact_view(request):
         requested = request.GET.get('villa', '')
         if form.fields['villa'].queryset.filter(slug=requested).exists():
             form.initial['villa'] = requested
-    return render(request, 'contact.html', {'form': form})
+    return render(request, 'contact.html', {'form': form}, status=status)
+
+
+def csrf_failure(request, reason=''):
+    """Detyra 18: faqe e kuptueshme kur forma dërgohet pa token CSRF të vlefshëm.
+
+    Arsyeja teknike (`reason`) logohet, por nuk i tregohet vizitorit.
+    """
+    logger.warning('CSRF verification failed for %s: %s', request.path, reason)
+    return render(request, '403_csrf.html', status=403)
+
+
+ERROR_PREVIEWS = {'400': '400.html', '403': '403.html', '404': '404.html', 'csrf': '403_csrf.html'}
+
+
+def error_preview_view(request, code):
+    """Vetëm me DEBUG=True: shfaq faqet e gabimeve, që të kontrollohen pa shkaktuar gabim real."""
+    if code == '500':
+        # Si në prodhim: faqja 500 shfaqet pa context (pa menunë nga databaza).
+        return HttpResponseServerError(loader.get_template('500.html').render())
+    template = ERROR_PREVIEWS.get(code)
+    if template is None:
+        raise Http404('Unknown error page')
+    return render(request, template, status=403 if code == 'csrf' else int(code))

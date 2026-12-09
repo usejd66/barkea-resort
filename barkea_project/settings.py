@@ -14,30 +14,43 @@ import os
 import secrets
 from pathlib import Path
 
+from django.utils.csp import CSP
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def env_bool(name, default=False):
+    """Lexon një vlerë po/jo nga mjedisi (True, 1, yes)."""
+    return os.environ.get(name, str(default)).lower() in {'1', 'true', 'yes'}
+
+
+def env_list(name, default=''):
+    return [item.strip() for item in os.environ.get(name, default).split(',') if item.strip()]
+
+
+# Detyra 18: asnjë e dhënë sensitive nuk shkruhet në kod. SECRET_KEY, DEBUG, hostet,
+# databaza dhe email-i lexohen nga mjedisi (shiko .env.example).
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
-DEBUG = os.environ.get('DJANGO_DEBUG', 'False').lower() in {'1', 'true', 'yes'}
+# DEBUG është i fikur si parazgjedhje; ndizet vetëm me DJANGO_DEBUG=True gjatë zhvillimit.
+DEBUG = env_bool('DJANGO_DEBUG')
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
 if not SECRET_KEY and DEBUG:
+    # Vetëm për zhvillim: çelës i rastësishëm që ndryshon në çdo nisje.
     SECRET_KEY = secrets.token_urlsafe(50)
 if not SECRET_KEY:
     raise RuntimeError('Set DJANGO_SECRET_KEY before running with DJANGO_DEBUG disabled.')
+if not DEBUG and (len(SECRET_KEY) < 50 or SECRET_KEY.startswith('django-insecure')):
+    raise RuntimeError('DJANGO_SECRET_KEY is too weak for production; use at least 50 random characters.')
 
-ALLOWED_HOSTS = [
-    host.strip()
-    for host in os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,testserver').split(',')
-    if host.strip()
-]
-CSRF_TRUSTED_ORIGINS = [
-    origin.strip()
-    for origin in os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS', '').split(',')
-    if origin.strip()
-]
+ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,testserver')
+CSRF_TRUSTED_ORIGINS = env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
+# Adresa e panelit të administrimit (p.sh. "menaxhimi-barkea/"); parazgjedhja është "admin/".
+ADMIN_URL = os.environ.get('DJANGO_ADMIN_URL', 'admin/').strip('/') + '/'
 
 
 # Application definition
@@ -61,6 +74,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'django.middleware.csp.ContentSecurityPolicyMiddleware',
 ]
 
 ROOT_URLCONF = 'barkea_project.urls'
@@ -87,12 +101,28 @@ WSGI_APPLICATION = 'barkea_project.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+# SQLite për zhvillim. Në prodhim databaza konfigurohet nga mjedisi, p.sh.
+# DJANGO_DB_ENGINE=django.db.backends.postgresql me DJANGO_DB_NAME, _USER, _PASSWORD, _HOST, _PORT.
+DB_ENGINE = os.environ.get('DJANGO_DB_ENGINE', 'django.db.backends.sqlite3')
+if DB_ENGINE == 'django.db.backends.sqlite3':
+    DATABASES = {
+        'default': {
+            'ENGINE': DB_ENGINE,
+            'NAME': os.environ.get('DJANGO_DB_NAME', BASE_DIR / 'db.sqlite3'),
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': DB_ENGINE,
+            'NAME': os.environ.get('DJANGO_DB_NAME', ''),
+            'USER': os.environ.get('DJANGO_DB_USER', ''),
+            'PASSWORD': os.environ.get('DJANGO_DB_PASSWORD', ''),
+            'HOST': os.environ.get('DJANGO_DB_HOST', 'localhost'),
+            'PORT': os.environ.get('DJANGO_DB_PORT', ''),
+            'CONN_MAX_AGE': 60,
+        }
+    }
 
 
 # Password validation
@@ -159,7 +189,7 @@ FILE_UPLOAD_PERMISSIONS = 0o644
 FILE_UPLOAD_DIRECTORY_PERMISSIONS = 0o755
 # Uploaded media should be served by the web server (nginx, host static mapping).
 # Set DJANGO_SERVE_MEDIA=True only on small hosts that cannot do that.
-SERVE_MEDIA = DEBUG or os.environ.get('DJANGO_SERVE_MEDIA', 'False').lower() in {'1', 'true', 'yes'}
+SERVE_MEDIA = DEBUG or env_bool('DJANGO_SERVE_MEDIA')
 
 EMAIL_BACKEND = os.environ.get(
     'DJANGO_EMAIL_BACKEND',
@@ -169,21 +199,98 @@ EMAIL_BACKEND = os.environ.get(
 )
 EMAIL_HOST = os.environ.get('DJANGO_EMAIL_HOST', '')
 EMAIL_PORT = int(os.environ.get('DJANGO_EMAIL_PORT', '587'))
-EMAIL_USE_TLS = os.environ.get('DJANGO_EMAIL_USE_TLS', 'True').lower() in {'1', 'true', 'yes'}
+EMAIL_USE_TLS = env_bool('DJANGO_EMAIL_USE_TLS', True)
 EMAIL_HOST_USER = os.environ.get('DJANGO_EMAIL_USER', '')
 EMAIL_HOST_PASSWORD = os.environ.get('DJANGO_EMAIL_PASSWORD', '')
 DEFAULT_FROM_EMAIL = os.environ.get('DJANGO_DEFAULT_FROM_EMAIL', 'webmaster@localhost')
 CONTACT_NOTIFICATION_EMAIL = os.environ.get('CONTACT_NOTIFICATION_EMAIL', '')
 
-SECURE_SSL_REDIRECT = os.environ.get('DJANGO_SECURE_SSL_REDIRECT', 'False').lower() in {
-    '1', 'true', 'yes',
-}
+# --- Detyra 18: siguria ------------------------------------------------------------------
+
+# HTTPS: aktivizohen në prodhim pasi hosti të ketë certifikatë SSL.
+SECURE_SSL_REDIRECT = env_bool('DJANGO_SECURE_SSL_REDIRECT')
 SECURE_HSTS_SECONDS = int(os.environ.get('DJANGO_HSTS_SECONDS', '0'))
-SECURE_HSTS_INCLUDE_SUBDOMAINS = os.environ.get(
-    'DJANGO_HSTS_INCLUDE_SUBDOMAINS', 'False',
-).lower() in {'1', 'true', 'yes'}
-SECURE_HSTS_PRELOAD = os.environ.get('DJANGO_HSTS_PRELOAD', 'False').lower() in {
-    '1', 'true', 'yes',
-}
+SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool('DJANGO_HSTS_INCLUDE_SUBDOMAINS')
+SECURE_HSTS_PRELOAD = env_bool('DJANGO_HSTS_PRELOAD')
+if env_bool('DJANGO_BEHIND_PROXY'):
+    # Kur serveri është pas nginx/proxy-t që e kthen HTTPS në HTTP.
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# Cookies: vetëm përmes HTTPS në prodhim, të paarritshme nga JavaScript.
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_HTTPONLY = True
+CSRF_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SAMESITE = 'Lax'
+# Faqja e kuptueshme kur forma dërgohet pa token CSRF të vlefshëm.
+CSRF_FAILURE_VIEW = 'resort.views.csrf_failure'
+
+# Header-a sigurie.
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
+SECURE_CROSS_ORIGIN_OPENER_POLICY = 'same-origin'
+X_FRAME_OPTIONS = 'DENY'
+
+# Content-Security-Policy: shfletuesi ngarkon skripte, stile dhe foto vetëm nga burimet e lejuara.
+# Asnjë skript inline nuk lejohet, gjë që e bën shumë më të vështirë një sulm XSS.
+SECURE_CSP = {
+    'default-src': [CSP.SELF],
+    'script-src': [CSP.SELF, 'https://cdn.jsdelivr.net'],
+    # Bootstrap dhe admin-i përdorin atribute style="", prandaj stilet inline lejohen.
+    'style-src': [CSP.SELF, CSP.UNSAFE_INLINE, 'https://cdn.jsdelivr.net'],
+    'font-src': [CSP.SELF, 'https://cdn.jsdelivr.net'],
+    'img-src': [CSP.SELF, 'data:'],
+    'frame-src': ['https://www.google.com', 'https://maps.google.com'],
+    'connect-src': [CSP.SELF],
+    'object-src': [CSP.NONE],
+    'base-uri': [CSP.SELF],
+    'form-action': [CSP.SELF],
+    'frame-ancestors': [CSP.NONE],
+}
+
+# Kufiri i mesazheve nga formulari i kontaktit për të njëjtën IP.
+CONTACT_RATE_LIMIT = int(os.environ.get('CONTACT_RATE_LIMIT', '5'))
+CONTACT_RATE_WINDOW = int(os.environ.get('CONTACT_RATE_WINDOW', '600'))  # sekonda
+
+# --- Logimi i gabimeve ----------------------------------------------------------------------
+# Gabimet ruhen në logs/errors.log (jo në Git) dhe shfaqen në konsolë. Vizitori sheh vetëm
+# faqen 500; detajet teknike nuk i shfaqen kurrë. Me DJANGO_ADMINS, gabimet dërgohen me email.
+LOG_DIR = BASE_DIR / 'logs'
+LOG_DIR.mkdir(exist_ok=True)
+ADMINS = [
+    tuple(item.split(':', 1)) for item in env_list('DJANGO_ADMINS') if ':' in item
+]  # format: "Emri:email@domain.com,Emri2:email2@domain.com"
+SERVER_EMAIL = os.environ.get('DJANGO_SERVER_EMAIL', DEFAULT_FROM_EMAIL)
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'verbose': {'format': '{asctime} {levelname} {name}: {message}', 'style': '{'},
+    },
+    'filters': {
+        'require_debug_false': {'()': 'django.utils.log.RequireDebugFalse'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'verbose'},
+        'error_file': {
+            'class': 'logging.handlers.RotatingFileHandler',
+            'filename': LOG_DIR / 'errors.log',
+            'maxBytes': 2 * 1024 * 1024,
+            'backupCount': 5,
+            'level': 'WARNING',
+            'formatter': 'verbose',
+            'encoding': 'utf-8',
+        },
+        'mail_admins': {
+            'class': 'django.utils.log.AdminEmailHandler',
+            'level': 'ERROR',
+            'filters': ['require_debug_false'],
+        },
+    },
+    'loggers': {
+        'django': {'handlers': ['console', 'error_file', 'mail_admins'], 'level': 'INFO'},
+        'resort': {'handlers': ['console', 'error_file'], 'level': 'INFO'},
+    },
+}

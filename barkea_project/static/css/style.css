@@ -454,3 +454,28 @@ footer a:hover {
     padding-top: 0.7rem;
     padding-bottom: 0.7rem;
 }
+
+/* Detyra 18: error pages (404, 403, 400, 500) */
+main > section.error-page {
+    /* Fills the screen between header and footer, so short pages have no white gap. */
+    min-height: calc(100vh - 10rem);
+    display: flex;
+    align-items: center;
+    background: var(--barkea-sand);
+}
+
+main > section.error-page h1 {
+    text-shadow: none;
+}
+
+.error-code {
+    font-size: clamp(4.5rem, 14vw, 8rem);
+    line-height: 1;
+    color: var(--barkea-primary);
+    opacity: 0.85;
+}
+
+/* The 500 page has no footer, so it fills everything below the header. */
+main > section.error-page-standalone {
+    min-height: calc(100vh - 4.5rem);
+}

@@ -1,0 +1,7 @@
+{% extends 'base.html' %}
+
+{% block title %}Session Expired | Barkea Resort{% endblock %}
+
+{% block content %}
+{% include 'partials/error_page.html' with code='403' heading='Your session has expired' message='For your security, the form could not be submitted. Please go back, refresh the page and try again.' %}
+{% endblock %}
