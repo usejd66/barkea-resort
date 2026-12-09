@@ -126,7 +126,7 @@
         <div class="row g-4 align-items-center">
             {% for image in featured_images %}
             <div class="col-6 col-md-2">
-                <div class="ratio ratio-1x1"><img src="{{ image.image_url }}"{% responsive image.image_static '(min-width: 768px) 17vw, 50vw' %} loading="lazy" decoding="async" alt="{{ image.alt_text }}" class="object-fit-cover rounded-4 shadow-sm"></div>
+                <div class="ratio ratio-1x1"><img src="{{ image.image_url }}"{% responsive image.image_source '(min-width: 768px) 17vw, 50vw' %} loading="lazy" decoding="async" alt="{{ image.alt_text }}" class="object-fit-cover rounded-4 shadow-sm"></div>
             </div>
             {% endfor %}
             <div class="col-md-4">

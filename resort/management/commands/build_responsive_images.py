@@ -5,10 +5,14 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 from PIL import Image, ImageOps
 
+from resort.media import build_variants, variant_names
+from resort.signals import IMAGE_FIELDS, LOSSLESS_FIELDS
+
 from resort.images import (
     MANIFEST_PATH,
     OUTPUT_PREFIX,
     RESPONSIVE_WIDTHS,
+    encode_webp,
     load_manifest,
     max_width_for,
 )
@@ -16,8 +20,6 @@ from resort.images import (
 SOURCE_EXTENSIONS = {'.jpg', '.jpeg', '.png'}
 # Folders that already hold derived images.
 SKIP_DIRS = {'responsive', 'thumbnails'}
-# High quality: at the delivered resolution the difference from the original is not visible.
-WEBP_QUALITY = 88
 
 
 class Command(BaseCommand):
@@ -72,20 +74,9 @@ class Command(BaseCommand):
                         skipped += 1
                         continue
 
-                    height = round(image.height * width / image.width)
-                    resized = image if width == image.width else image.resize(
-                        (width, height), Image.Resampling.LANCZOS,
-                    )
-                    if resized.mode not in ('RGB', 'RGBA'):
-                        resized = resized.convert('RGBA' if 'A' in resized.getbands() else 'RGB')
-                    save_options = {'method': 6}
-                    if lossless:
-                        save_options['lossless'] = True
-                    else:
-                        save_options['quality'] = WEBP_QUALITY
-                    if icc_profile:
-                        save_options['icc_profile'] = icc_profile
-                    resized.save(target, 'WEBP', **save_options)
+                    target.write_bytes(encode_webp(
+                        image, width, lossless=lossless, icc_profile=icc_profile,
+                    ))
                     built += 1
             manifest[static_path] = variants
 
@@ -94,3 +85,19 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f'{len(manifest)} photos: {built} copies written, {skipped} already up to date.'
         ))
+        self._build_uploaded_copies(force)
+
+    def _build_uploaded_copies(self, force):
+        """Fotot e ngarkuara nga admin-i (normalisht kopjet krijohen vetë pas ngarkimit)."""
+        written = 0
+        for model, fields in IMAGE_FIELDS.items():
+            for instance in model.objects.all():
+                for field in fields:
+                    field_file = getattr(instance, field)
+                    if not field_file:
+                        continue
+                    if force:
+                        for _, path in variant_names(field_file.name, field_file.storage):
+                            field_file.storage.delete(path)
+                    written += build_variants(field_file, lossless=field in LOSSLESS_FIELDS)
+        self.stdout.write(self.style.SUCCESS(f'Uploaded photos: {written} copies written.'))

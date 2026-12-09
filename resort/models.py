@@ -1,6 +1,13 @@
 from django.db import models
 from django.utils.text import slugify
 
+from .media import UploadTo, image_help_text, image_validators
+
+# Gjerësia minimale e fotove të ngarkuara (px): fotot kryesore shfaqen deri ~1400px në ekranet retina.
+PHOTO_MIN_WIDTH = 1000
+GALLERY_MIN_WIDTH = 800
+PLAN_MIN_WIDTH = 600
+
 
 class VillaType(models.Model):
     name = models.CharField(max_length=100, unique=True)
@@ -49,13 +56,37 @@ class Villa(models.Model):
     floors = models.PositiveSmallIntegerField()
     plot = models.PositiveIntegerField(help_text='Plot area in square metres.')
     description = models.TextField()
-    image = models.ImageField(upload_to='villas/', blank=True)
+    image = models.ImageField(
+        upload_to=UploadTo('villas'),
+        blank=True,
+        max_length=255,
+        validators=image_validators(PHOTO_MIN_WIDTH),
+        help_text=image_help_text(PHOTO_MIN_WIDTH),
+    )
     static_image = models.CharField(max_length=180, blank=True)
-    plan_ground = models.ImageField(upload_to='villa-plans/', blank=True)
+    plan_ground = models.ImageField(
+        upload_to=UploadTo('villas', 'plans', 'ground'),
+        blank=True,
+        max_length=255,
+        validators=image_validators(PLAN_MIN_WIDTH),
+        help_text=image_help_text(PLAN_MIN_WIDTH),
+    )
     static_plan_ground = models.CharField(max_length=180, blank=True)
-    plan_first = models.ImageField(upload_to='villa-plans/', blank=True)
+    plan_first = models.ImageField(
+        upload_to=UploadTo('villas', 'plans', 'first'),
+        blank=True,
+        max_length=255,
+        validators=image_validators(PLAN_MIN_WIDTH),
+        help_text=image_help_text(PLAN_MIN_WIDTH),
+    )
     static_plan_first = models.CharField(max_length=180, blank=True)
-    plan_second = models.ImageField(upload_to='villa-plans/', blank=True)
+    plan_second = models.ImageField(
+        upload_to=UploadTo('villas', 'plans', 'second'),
+        blank=True,
+        max_length=255,
+        validators=image_validators(PLAN_MIN_WIDTH),
+        help_text=image_help_text(PLAN_MIN_WIDTH),
+    )
     static_plan_second = models.CharField(max_length=180, blank=True)
     features = models.ManyToManyField(Feature, related_name='villas', blank=True)
     is_published = models.BooleanField(default=False)
@@ -86,7 +117,13 @@ class GalleryImage(models.Model):
         blank=True,
         null=True,
     )
-    image = models.ImageField(upload_to='gallery/', blank=True)
+    image = models.ImageField(
+        upload_to=UploadTo('gallery'),
+        blank=True,
+        max_length=255,
+        validators=image_validators(GALLERY_MIN_WIDTH),
+        help_text=image_help_text(GALLERY_MIN_WIDTH),
+    )
     static_image = models.CharField(max_length=180, blank=True)
     caption = models.CharField(max_length=160, blank=True)
     alt_text = models.CharField(max_length=160)

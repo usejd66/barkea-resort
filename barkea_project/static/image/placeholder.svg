@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" role="img" aria-label="Photo coming soon">
+  <rect width="1200" height="900" fill="#f7f3ec"/>
+  <g fill="none" stroke="#4f6f52" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" opacity="0.55">
+    <path d="M460 470 600 350l140 120"/>
+    <path d="M490 445v135h220V445"/>
+    <path d="M570 580v-75h60v75"/>
+  </g>
+  <text x="600" y="660" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="40" font-weight="600" fill="#4f6f52" opacity="0.75">Photo coming soon</text>
+</svg>

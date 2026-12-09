@@ -3,13 +3,13 @@ from smtplib import SMTPException
 
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.staticfiles.storage import staticfiles_storage
 from django.core.mail import EmailMessage
 from django.db.models import Max, Min, Q
 from django.http import Http404
 from django.shortcuts import redirect, render
 
 from .forms import ContactRequestForm, VillaFilterForm
+from .media import has_image, image_source, image_url
 from .models import GalleryImage, Villa
 
 logger = logging.getLogger(__name__)
@@ -22,20 +22,6 @@ def _published_villas():
         is_published=True,
         villa_type__is_active=True,
     ).select_related('villa_type').prefetch_related('features', 'gallery_images')
-
-
-def _asset_url(uploaded_image, static_image):
-    """Përdor foton e ngarkuar nga admin-i; përndryshe foton statike të projektit."""
-    if uploaded_image:
-        return uploaded_image.url
-    if static_image:
-        return staticfiles_storage.url(static_image)
-    return ''
-
-
-def _static_source(uploaded_image, static_image):
-    """Shtegu statik i fotos kur nuk ka foto të ngarkuar; përdoret për kopjet responsive."""
-    return '' if uploaded_image else static_image
 
 
 def _villa_data(villa):
@@ -51,12 +37,12 @@ def _villa_data(villa):
         'floors': villa.floors,
         'plot': villa.plot,
         'description': villa.description,
-        'image_url': _asset_url(villa.image, villa.static_image),
-        'image_static': _static_source(villa.image, villa.static_image),
+        'image_url': image_url(villa.image, villa.static_image),
+        'image_source': image_source(villa.image, villa.static_image),
         'gallery': [
             {
-                'src': _asset_url(image.image, image.static_image),
-                'static': _static_source(image.image, image.static_image),
+                'src': image_url(image.image, image.static_image),
+                'source': image_source(image.image, image.static_image),
                 'label': image.caption,
             }
             for image in villa.gallery_images.all()
@@ -68,12 +54,11 @@ def _villa_data(villa):
         ],
     }
     for floor in ('ground', 'first', 'second'):
-        url = _asset_url(getattr(villa, f'plan_{floor}'), getattr(villa, f'static_plan_{floor}'))
-        data[f'plan_{floor}'] = bool(url)
-        data[f'plan_{floor}_url'] = url
-        data[f'plan_{floor}_static'] = _static_source(
-            getattr(villa, f'plan_{floor}'), getattr(villa, f'static_plan_{floor}'),
-        )
+        uploaded, static_path = getattr(villa, f'plan_{floor}'), getattr(villa, f'static_plan_{floor}')
+        # Një planimetri që mungon nuk shfaqet fare (as placeholder).
+        data[f'plan_{floor}'] = has_image(uploaded, static_path)
+        data[f'plan_{floor}_url'] = image_url(uploaded, static_path) if data[f'plan_{floor}'] else ''
+        data[f'plan_{floor}_source'] = image_source(uploaded, static_path)
     return data
 
 
@@ -115,8 +100,8 @@ def _public_gallery_images():
 
 def _gallery_item(image):
     return {
-        'image_url': _asset_url(image.image, image.static_image),
-        'image_static': _static_source(image.image, image.static_image),
+        'image_url': image_url(image.image, image.static_image),
+        'image_source': image_source(image.image, image.static_image),
         'alt_text': image.alt_text,
         'caption': image.caption or image.alt_text,
         'category': image.category,

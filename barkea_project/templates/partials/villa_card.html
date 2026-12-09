@@ -3,7 +3,7 @@
 <a href="{% url 'villa_detail' villa.slug %}" class="text-decoration-none">
     <article class="card h-100 border-0 shadow-sm rounded-4 overflow-hidden">
         <div class="ratio ratio-4x3">
-            <img src="{{ villa.image_url }}"{% responsive villa.image_static '(min-width: 768px) 25vw, 100vw' %} loading="lazy" decoding="async" alt="Villa {{ villa.name }}" class="object-fit-cover">
+            <img src="{{ villa.image_url }}"{% responsive villa.image_source '(min-width: 768px) 25vw, 100vw' %} loading="lazy" decoding="async" alt="Villa {{ villa.name }}" class="object-fit-cover">
         </div>
         <div class="card-body p-3">
             <h3 class="h5 fw-bold text-dark mb-1">{{ villa.name }}</h3>

@@ -1,13 +1,38 @@
+import atexit
+import io
+import shutil
+import tempfile
 from unittest import mock
 
 from django.core import mail
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles import finders
 from django.template import Context, Template
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
+from PIL import Image
+
 from .models import ContactRequest, Feature, GalleryImage, Villa, VillaType
+
+# Fotot e testeve ruhen në një folder të përkohshëm, jo në media/ të projektit.
+TEST_MEDIA_ROOT = tempfile.mkdtemp(prefix='barkea-test-media-')
+atexit.register(shutil.rmtree, TEST_MEDIA_ROOT, ignore_errors=True)
+
+
+def _image_bytes(width=1200, height=900, image_format='JPEG', color=(79, 111, 82)):
+    buffer = io.BytesIO()
+    Image.new('RGB', (width, height), color).save(buffer, image_format)
+    return buffer.getvalue()
+
+
+def _put_media(name, **kwargs):
+    """Shkruan një foto të vërtetë në media (të përkohshme) dhe kthen emrin e saj."""
+    default_storage.delete(name)
+    return default_storage.save(name, ContentFile(_image_bytes(**kwargs)))
 
 
 class PublicPagesTests(TestCase):
@@ -234,6 +259,7 @@ class ContactRequestTests(TestCase):
         self.assertNotContains(response, 'could not send an email notification')
 
 
+@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
 class ResortContentTests(TestCase):
     def test_existing_villas_features_and_gallery_are_preloaded(self):
         self.assertEqual(Villa.objects.count(), 4)
@@ -260,12 +286,12 @@ class ResortContentTests(TestCase):
             floors=2,
             plot=400,
             description='A modern family villa.',
-            image='villas/garden-villa.jpg',
+            image=_put_media('villas/garden-villa.jpg'),
         )
         villa.features.add(feature)
         gallery_image = GalleryImage.objects.create(
             villa=villa,
-            image='gallery/garden-villa.jpg',
+            image=_put_media('gallery/garden-villa.jpg'),
             alt_text='Garden Villa exterior',
             category=GalleryImage.Category.EXTERIOR,
         )
@@ -288,12 +314,12 @@ class ResortContentTests(TestCase):
             floors=2,
             plot=400,
             description='A modern family villa.',
-            image='villas/garden-villa.jpg',
+            image=_put_media('villas/garden-villa.jpg'),
             is_published=True,
         )
         gallery_image = GalleryImage.objects.create(
             villa=villa,
-            image='gallery/garden-villa.jpg',
+            image=_put_media('gallery/garden-villa.jpg'),
             alt_text='Garden Villa exterior',
             category=GalleryImage.Category.EXTERIOR,
         )
@@ -357,12 +383,12 @@ class ResortContentTests(TestCase):
         )
         GalleryImage.objects.create(
             villa=villa,
-            image='gallery/hidden-villa.jpg',
+            image=_put_media('gallery/hidden-villa.jpg'),
             alt_text='Hidden Villa exterior',
             category=GalleryImage.Category.EXTERIOR,
         )
         GalleryImage.objects.create(
-            image='gallery/resort-pool.jpg',
+            image=_put_media('gallery/resort-pool.jpg'),
             alt_text='Resort pool',
             category=GalleryImage.Category.AMENITIES,
         )
@@ -672,3 +698,188 @@ class VillaSearchFilterTests(TestCase):
         self.assertContains(response, 'method="get"')
         self.assertContains(response, 'value="tirane"')
         self.assertContains(response, '<option value="3" selected>3+ bedrooms</option>', html=True)
+
+
+@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
+class StaticMediaConfigTests(TestCase):
+    """Detyra 17: ngarkimi, organizimi, validimi dhe fallback-u i fotove."""
+
+    def _upload(self, name='Pool View.jpg', **kwargs):
+        image_format = kwargs.pop('image_format', 'JPEG')
+        return SimpleUploadedFile(name, _image_bytes(image_format=image_format, **kwargs))
+
+    def _gallery_form(self, upload, **data):
+        from django.forms import modelform_factory
+
+        form_class = modelform_factory(GalleryImage, fields=('image', 'alt_text', 'category'))
+        return form_class(
+            data={'alt_text': 'Pool', 'category': GalleryImage.Category.AMENITIES, **data},
+            files={'image': upload},
+        )
+
+    # --- Konfigurimi ---------------------------------------------------------------------
+
+    def test_static_and_media_settings_are_separate(self):
+        from django.conf import settings
+
+        self.assertEqual(settings.STATIC_URL, '/static/')
+        self.assertEqual(settings.MEDIA_URL, '/media/')
+        self.assertNotEqual(settings.STATIC_ROOT, settings.MEDIA_ROOT)
+        self.assertIsNotNone(finders.find('image/placeholder.svg'))
+
+    # --- Fallback ------------------------------------------------------------------------
+
+    def test_villa_without_any_photo_shows_placeholder_not_broken_image(self):
+        villa = _make_villa('Bare Villa')
+
+        for url in ('/', '/villas/', f'/villas/{villa.slug}/'):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertContains(response, '/static/image/placeholder.svg')
+                self.assertNotContains(response, 'src=""')
+
+    def test_deleted_upload_falls_back_to_project_photo_then_placeholder(self):
+        villa = _make_villa('Lost Photo Villa')
+        villa.image = 'villas/lost-photo-villa/gone.jpg'  # skedari nuk ekziston në disk
+        villa.static_image = 'image/villas/type-d.jpg'
+        villa.save()
+
+        response = self.client.get(f'/villas/{villa.slug}/')
+        self.assertContains(response, 'src="/static/image/villas/type-d.jpg"')
+        self.assertNotContains(response, 'gone.jpg')
+
+        Villa.objects.filter(pk=villa.pk).update(static_image='image/does-not-exist.jpg')
+        response = self.client.get(f'/villas/{villa.slug}/')
+        self.assertContains(response, 'src="/static/image/placeholder.svg"')
+
+    def test_missing_floor_plan_is_hidden_instead_of_placeholder(self):
+        villa = _make_villa('Plan Villa')
+        villa.plan_ground = 'villas/plan-villa/plans/ground-missing.png'
+        villa.save()
+
+        response = self.client.get(f'/villas/{villa.slug}/')
+
+        self.assertNotContains(response, 'Ground Floor Plan')
+
+    def test_pages_replace_images_that_fail_to_load(self):
+        response = self.client.get('/')
+        self.assertContains(response, "img.src = '/static/image/placeholder.svg'")
+
+    # --- Validimi ------------------------------------------------------------------------
+
+    def test_valid_jpg_png_and_webp_are_accepted(self):
+        for name, image_format in (('a.jpg', 'JPEG'), ('b.png', 'PNG'), ('c.webp', 'WEBP')):
+            with self.subTest(name=name):
+                form = self._gallery_form(self._upload(name, image_format=image_format))
+                self.assertTrue(form.is_valid(), form.errors)
+
+    def test_other_formats_are_rejected(self):
+        for name, image_format in (('anim.gif', 'GIF'), ('scan.bmp', 'BMP'), ('photo.tiff', 'TIFF')):
+            with self.subTest(name=name):
+                form = self._gallery_form(self._upload(name, image_format=image_format))
+                self.assertFalse(form.is_valid())
+                self.assertIn('Upload a JPG, PNG or WebP image', str(form.errors['image']))
+
+    def test_non_image_file_with_image_extension_is_rejected(self):
+        upload = SimpleUploadedFile('fake.jpg', b'<?php echo "not an image"; ?>')
+        form = self._gallery_form(upload)
+        self.assertFalse(form.is_valid())
+        self.assertIn('image', form.errors)
+
+    @override_settings(MAX_IMAGE_UPLOAD_SIZE=1024 * 1024)
+    def test_too_large_file_is_rejected(self):
+        upload = SimpleUploadedFile('big.png', b'0' * (1024 * 1024 + 1))
+        from resort.media import validate_image_file_size
+        from django.core.exceptions import ValidationError
+
+        with self.assertRaisesMessage(ValidationError, 'The maximum is 1 MB'):
+            validate_image_file_size(upload)
+
+    def test_too_small_or_oversized_dimensions_are_rejected(self):
+        small = self._gallery_form(self._upload(width=400, height=300))
+        self.assertFalse(small.is_valid())
+        self.assertIn('at least 800px wide', str(small.errors['image']))
+
+        huge = self._gallery_form(self._upload(width=10001, height=10, image_format='PNG', name='h.png'))
+        self.assertFalse(huge.is_valid())
+        self.assertIn('at most 10000px', str(huge.errors['image']))
+
+    def test_admin_shows_allowed_formats_and_size(self):
+        self.assertIn('JPG, PNG or WebP, up to 10 MB', GalleryImage._meta.get_field('image').help_text)
+
+    # --- Organizimi, kopjet responsive dhe pastrimi -----------------------------------------
+
+    def test_uploads_are_organized_by_villa_and_named_uniquely(self):
+        villa = _make_villa('Lake Villa')
+        villa.image = self._upload('My Pool Photo.JPEG')
+        villa.plan_ground = self._upload('anything.png', image_format='PNG')
+        villa.save()
+        photo = GalleryImage.objects.create(
+            villa=villa, image=self._upload('Kitchen.jpg'), alt_text='Kitchen',
+            category=GalleryImage.Category.INTERIOR,
+        )
+        resort_photo = GalleryImage.objects.create(
+            image=self._upload('Pool.jpg'), alt_text='Pool', category=GalleryImage.Category.AMENITIES,
+        )
+
+        self.assertRegex(villa.image.name, r'^villas/lake-villa/my-pool-photo-[0-9a-f]{8}\.jpg$')
+        self.assertRegex(villa.plan_ground.name, r'^villas/lake-villa/plans/ground-[0-9a-f]{8}\.png$')
+        self.assertRegex(photo.image.name, r'^gallery/lake-villa/interior/kitchen-[0-9a-f]{8}\.jpg$')
+        self.assertRegex(resort_photo.image.name, r'^gallery/resort/amenities/pool-[0-9a-f]{8}\.jpg$')
+
+    def test_upload_creates_responsive_copies_and_keeps_original(self):
+        villa = _make_villa('Copy Villa')
+        with self.captureOnCommitCallbacks(execute=True):
+            villa.image = self._upload('front.jpg', width=2000, height=1500)
+            villa.save()
+
+        from resort.media import variant_names
+
+        original_size = villa.image.size
+        widths = [width for width, _ in variant_names(villa.image.name)]
+        self.assertEqual(widths, [480, 800, 1200, 1600])
+        self.assertEqual(villa.image.size, original_size)
+        with default_storage.open(villa.image.name) as original, Image.open(original) as image:
+            self.assertEqual(image.size, (2000, 1500))
+
+        response = self.client.get(f'/villas/{villa.slug}/')
+        self.assertContains(response, f'src="{villa.image.url}"')
+        self.assertContains(response, '/responsive/front-')
+        self.assertContains(response, '-800.webp 800w')
+
+    def test_replacing_or_deleting_a_photo_removes_old_files(self):
+        villa = _make_villa('Clean Villa')
+        with self.captureOnCommitCallbacks(execute=True):
+            villa.image = self._upload('first.jpg')
+            villa.save()
+        first_name = villa.image.name
+
+        from resort.media import variant_names
+
+        first_copies = [path for _, path in variant_names(first_name)]
+        self.assertTrue(first_copies)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            villa.image = self._upload('second.jpg')
+            villa.save()
+        self.assertFalse(default_storage.exists(first_name))
+        self.assertFalse(any(default_storage.exists(path) for path in first_copies))
+        self.assertTrue(default_storage.exists(villa.image.name))
+
+        second_name = villa.image.name
+        with self.captureOnCommitCallbacks(execute=True):
+            villa.delete()
+        self.assertFalse(default_storage.exists(second_name))
+        self.assertEqual(variant_names(second_name), [])
+
+    def test_admin_shows_photo_previews(self):
+        admin_user = get_user_model().objects.create_superuser('admin', 'admin@example.com', 'pass')
+        self.client.force_login(admin_user)
+        villa = Villa.objects.get(slug='vile-lunder')
+
+        changelist = self.client.get('/admin/resort/villa/')
+        change = self.client.get(f'/admin/resort/villa/{villa.pk}/change/')
+
+        self.assertContains(changelist, 'src="/static/image/villas/type-d.jpg"')
+        self.assertContains(change, 'Current photo')
+        self.assertContains(change, 'JPG, PNG or WebP, up to 10 MB, at least 1000px wide.')

@@ -150,6 +150,13 @@ STORAGES = {
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+# Detyra 17: kufiri për fotot e ngarkuara nga admin-i (validohet te resort.media).
+MAX_IMAGE_UPLOAD_SIZE = 10 * 1024 * 1024  # 10 MB
+# Skedarët deri në 5 MB mbahen në memorie gjatë ngarkimit; më të mëdhenjtë shkruhen përkohësisht në disk.
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
+# Fotot e ngarkuara duhet të lexohen nga web serveri (nginx), por jo të ndryshohen prej tij.
+FILE_UPLOAD_PERMISSIONS = 0o644
+FILE_UPLOAD_DIRECTORY_PERMISSIONS = 0o755
 # Uploaded media should be served by the web server (nginx, host static mapping).
 # Set DJANGO_SERVE_MEDIA=True only on small hosts that cannot do that.
 SERVE_MEDIA = DEBUG or os.environ.get('DJANGO_SERVE_MEDIA', 'False').lower() in {'1', 'true', 'yes'}
