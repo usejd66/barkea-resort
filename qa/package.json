@@ -1,0 +1,12 @@
+{
+  "name": "barkea-qa",
+  "private": true,
+  "description": "Detyra 19: cross-browser tests for Barkea Resort (Chromium, Firefox, WebKit).",
+  "type": "module",
+  "scripts": {
+    "test": "node cross_browser_test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.1"
+  }
+}

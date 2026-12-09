@@ -56,6 +56,22 @@ python manage.py build_responsive_images
 - Formulari i kontaktit pranon deri në 5 mesazhe në 10 minuta nga e njëjta IP (`CONTACT_RATE_LIMIT`, `CONTACT_RATE_WINDOW`).
 - Header-a sigurie: Content-Security-Policy (pa skripte inline), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`.
 
+## Testimi në shfletues (Detyra 19)
+
+Skripti `qa/cross_browser_test.mjs` teston faqet në Chromium (Chrome/Edge), Firefox dhe WebKit (Safari), në 4 madhësi ekrani (375, 768, 1366 dhe 1920px). Kontrollon:
+- statusin e faqeve, gabimet JavaScript, fotot, tekstin alternativ dhe lidhjet
+- lëvizjen anash në ekran
+- menunë, kërkimin dhe filtrat, galerinë, planimetritë dhe formularin e kontaktit
+
+```sh
+cd qa
+npm install
+npx playwright install
+node cross_browser_test.mjs http://127.0.0.1:8000
+```
+
+Rezultatet ruhen te `qa/results.json`. Gabimet e gjetura, me hapat e riprodhimit, prioritetin dhe zgjidhjen, janë te `qa/Bug_Report.xlsx`.
+
 ## Testet
 
 ```sh
