@@ -580,3 +580,95 @@ class LeadFormVillaTests(TestCase):
         response = self.client.get(reverse('admin:resort_contactrequest_changelist'))
 
         self.assertContains(response, 'Okazion - Tirane')
+
+
+class VillaSearchFilterTests(TestCase):
+    """Detyra 16: kërkimi dhe filtrimi i vilave sipas karakteristikave."""
+
+    def _names(self, query=''):
+        response = self.client.get(f'/villas/{query}')
+        self.assertEqual(response.status_code, 200)
+        return [villa['name'] for villa in response.context['villas']], response
+
+    def test_without_parameters_all_published_villas_are_listed(self):
+        _make_villa('Hidden Villa', published=False)
+
+        names, response = self._names()
+
+        self.assertEqual(len(names), 4)
+        self.assertNotIn('Hidden Villa', names)
+        self.assertContains(response, '4 villas available')
+        self.assertNotContains(response, 'Reset</a>')
+
+    def test_keyword_search_matches_name_description_and_typology(self):
+        names, _ = self._names('?q=tirane')
+        self.assertEqual(names, ['Vile ne shitje - Tirane', 'Okazion - Tirane'])
+
+        names, _ = self._names('?q=type+d')
+        self.assertEqual(names, ['Vile - lunder'])
+
+    def test_search_is_case_insensitive_and_needs_every_word(self):
+        names, _ = self._names('?q=OKAZION+tirane')
+        self.assertEqual(names, ['Okazion - Tirane'])
+
+    def test_filter_by_typology_bedrooms_and_floors(self):
+        type_c = VillaType.objects.get(name='Type C')
+        names, _ = self._names(f'?type={type_c.slug}')
+        self.assertEqual(names, ['Okazion - Tirane'])
+
+        names, _ = self._names('?bedrooms=5')
+        self.assertEqual(names, ['Okazion - Tirane', 'Vile - lunder'])
+
+        names, _ = self._names('?floors=2')
+        self.assertEqual(names, ['Vile ne shitje - Tirane', 'Vile ne perfundim'])
+
+    def test_filter_by_area_range(self):
+        names, response = self._names('?min_area=200&max_area=300')
+
+        self.assertEqual(names, ['Vile ne perfundim', 'Okazion - Tirane'])
+        self.assertContains(response, '2 of 4 villas match your search')
+        self.assertContains(response, 'Reset</a>')
+
+    def test_filters_combine(self):
+        names, _ = self._names('?q=tirane&floors=3&min_area=250')
+        self.assertEqual(names, ['Okazion - Tirane'])
+
+    def test_sort_by_area(self):
+        names, _ = self._names('?sort=-area')
+        self.assertEqual(names[0], 'Vile - lunder')
+        self.assertEqual(names[-1], 'Vile ne shitje - Tirane')
+
+    def test_no_results_shows_message_and_way_back(self):
+        names, response = self._names('?q=nothing-matches-this')
+
+        self.assertEqual(names, [])
+        self.assertContains(response, 'No villas match your search.')
+        self.assertContains(response, 'Show all villas')
+
+    def test_invalid_values_show_an_error_instead_of_crashing(self):
+        names, response = self._names('?min_area=300&max_area=200&floors=99&bedrooms=abc')
+
+        self.assertContains(response, 'Max. area must be greater than or equal to min. area.')
+        self.assertContains(response, 'aria-invalid="true"')
+        # Only the valid part (min_area=300) is applied.
+        self.assertEqual(names, ['Vile - lunder'])
+
+    def test_options_come_from_the_database(self):
+        new_type = VillaType.objects.create(name='Type Lake')
+        _make_villa('Lake Villa', area=250, bedrooms=7, rooms='7+1', villa_type=new_type)
+        _make_villa('Hidden Villa', bedrooms=9, rooms='9+1', published=False)
+
+        _, response = self._names()
+
+        self.assertContains(response, f'<option value="{new_type.slug}">Type Lake</option>', html=True)
+        self.assertContains(response, '<option value="7">7+ bedrooms</option>', html=True)
+        self.assertNotContains(response, '9+ bedrooms')
+        self.assertContains(response, 'placeholder="From 180"')
+        self.assertContains(response, 'placeholder="To 320"')
+
+    def test_form_uses_get_so_results_have_a_shareable_url(self):
+        _, response = self._names('?q=tirane&bedrooms=3')
+
+        self.assertContains(response, 'method="get"')
+        self.assertContains(response, 'value="tirane"')
+        self.assertContains(response, '<option value="3" selected>3+ bedrooms</option>', html=True)

@@ -442,3 +442,15 @@ footer a:hover {
         min-height: 64px;
     }
 }
+
+/* Detyra 16: the header is sticky, so leave room when jumping to the filter after a search. */
+#villa-search {
+    scroll-margin-top: 5rem;
+}
+
+/* Same height as the inputs (.form-control uses 0.7rem padding) and same rounded corners. */
+.villa-filter-actions .btn {
+    border-radius: 0.6rem;
+    padding-top: 0.7rem;
+    padding-bottom: 0.7rem;
+}

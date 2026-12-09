@@ -9,8 +9,8 @@ from django.db.models import Max, Min, Q
 from django.http import Http404
 from django.shortcuts import redirect, render
 
-from .forms import ContactRequestForm
-from .models import GalleryImage, Villa, VillaType
+from .forms import ContactRequestForm, VillaFilterForm
+from .models import GalleryImage, Villa
 
 logger = logging.getLogger(__name__)
 
@@ -141,12 +141,16 @@ def about_view(request):
 
 
 def villas_view(request):
-    villas = [_villa_data(villa) for villa in _published_villas()]
-    villa_types = VillaType.objects.filter(
-        is_active=True,
-        villas__is_published=True,
-    ).distinct()
-    return render(request, 'villas.html', {'villas': villas, 'villa_types': villa_types})
+    published = _published_villas()
+    # Forma lidhet vetëm kur ka parametra në URL; /villas/ pa parametra tregon të gjitha vilat.
+    form = VillaFilterForm(request.GET or None, villas=published)
+    villas = [_villa_data(villa) for villa in form.filter(published)]
+    return render(request, 'villas.html', {
+        'villas': villas,
+        'filter_form': form,
+        'filters_active': form.has_active_filters(),
+        'total_villas': published.count(),
+    })
 
 
 def villa_detail_view(request, slug):

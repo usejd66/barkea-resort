@@ -3,6 +3,7 @@ import unicodedata
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db.models import Max, Min, Q
 
 from .models import ContactRequest, Villa
 
@@ -109,3 +110,154 @@ class ContactRequestForm(forms.ModelForm):
 
     def is_spam(self):
         return bool(self.cleaned_data.get('website'))
+
+
+class VillaFilterForm(forms.Form):
+    """Detyra 16: kërkimi dhe filtrimi i vilave me parametra GET (/villas/?q=...&bedrooms=4).
+
+    Zgjedhjet (tipologjitë, dhomat, katet) krijohen nga vilat e publikuara, që një vilë e re
+    nga admin-i të jetë menjëherë e filtrueshme pa ndryshuar template-in.
+    """
+
+    SORT_CHOICES = (
+        ('', 'Recommended'),
+        ('area', 'Size: smallest first'),
+        ('-area', 'Size: largest first'),
+        ('bedrooms', 'Bedrooms: fewest first'),
+        ('-bedrooms', 'Bedrooms: most first'),
+    )
+
+    q = forms.CharField(
+        required=False,
+        max_length=100,
+        label='Search',
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'type': 'search',
+            'placeholder': 'Search by name, location or typology…',
+        }),
+    )
+    type = forms.ChoiceField(
+        required=False,
+        label='Typology',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    bedrooms = forms.TypedChoiceField(
+        required=False,
+        coerce=int,
+        empty_value=None,
+        label='Bedrooms',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    floors = forms.TypedChoiceField(
+        required=False,
+        coerce=int,
+        empty_value=None,
+        label='Floors',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    min_area = forms.IntegerField(
+        required=False,
+        min_value=0,
+        max_value=100000,
+        label='Min. area (m²)',
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'inputmode': 'numeric'}),
+    )
+    max_area = forms.IntegerField(
+        required=False,
+        min_value=0,
+        max_value=100000,
+        label='Max. area (m²)',
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'inputmode': 'numeric'}),
+    )
+    sort = forms.ChoiceField(
+        required=False,
+        choices=SORT_CHOICES,
+        label='Sort by',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+
+    def __init__(self, *args, villas, **kwargs):
+        super().__init__(*args, **kwargs)
+        types = (
+            villas.order_by('villa_type__display_order', 'villa_type__name')
+            .values_list('villa_type__slug', 'villa_type__name')
+            .distinct()
+        )
+        self.fields['type'].choices = [('', 'All typologies'), *types]
+
+        bedroom_counts = sorted(set(villas.values_list('bedrooms', flat=True)))
+        self.fields['bedrooms'].choices = [('', 'Any bedrooms')] + [
+            (count, f'{count}+ bedrooms') for count in bedroom_counts
+        ]
+
+        floor_counts = sorted(set(villas.values_list('floors', flat=True)))
+        self.fields['floors'].choices = [('', 'Any floors')] + [
+            (count, f'{count} floor{"s" if count != 1 else ""}') for count in floor_counts
+        ]
+
+        # Placeholder-at tregojnë intervalin real të sipërfaqeve, p.sh. "180" dhe "320".
+        areas = villas.aggregate(smallest=Min('area'), largest=Max('area'))
+        if areas['smallest'] is not None:
+            self.fields['min_area'].widget.attrs['placeholder'] = f"From {areas['smallest']}"
+            self.fields['max_area'].widget.attrs['placeholder'] = f"To {areas['largest']}"
+
+    def clean(self):
+        cleaned_data = super().clean()
+        min_area, max_area = cleaned_data.get('min_area'), cleaned_data.get('max_area')
+        if min_area is not None and max_area is not None and min_area > max_area:
+            self.add_error('max_area', 'Max. area must be greater than or equal to min. area.')
+        return cleaned_data
+
+    def filter(self, villas):
+        """Kthen vilat që përputhen. Fushat e pavlefshme injorohen (gabimi shfaqet në formë)."""
+        if not self.is_bound:
+            return villas
+        if not self.is_valid():
+            for name in self.errors:
+                if name in self.fields:
+                    attrs = self.fields[name].widget.attrs
+                    attrs['class'] = f"{attrs.get('class', '')} is-invalid".strip()
+                    attrs['aria-invalid'] = 'true'
+                    attrs['aria-describedby'] = f'{self[name].auto_id}-error'
+        data = self.cleaned_data
+
+        query = ' '.join((data.get('q') or '').split())
+        if query:
+            villas = self._search(villas, query)
+        if data.get('type'):
+            villas = villas.filter(villa_type__slug=data['type'])
+        if data.get('bedrooms') is not None:
+            villas = villas.filter(bedrooms__gte=data['bedrooms'])
+        if data.get('floors') is not None:
+            villas = villas.filter(floors=data['floors'])
+        if data.get('min_area') is not None:
+            villas = villas.filter(area__gte=data['min_area'])
+        if data.get('max_area') is not None:
+            villas = villas.filter(area__lte=data['max_area'])
+        if data.get('sort'):
+            villas = villas.order_by(data['sort'], 'display_order', 'name')
+        return villas
+
+    @staticmethod
+    def _text_match(text):
+        return (
+            Q(name__icontains=text)
+            | Q(description__icontains=text)
+            | Q(villa_type__name__icontains=text)
+            | Q(rooms__icontains=text)
+        )
+
+    def _search(self, villas, query):
+        """Së pari e gjithë fraza ("type d"); nëse s'gjen gjë, çdo fjalë veç ("okazion tirane")."""
+        phrase_matches = villas.filter(self._text_match(query))
+        if phrase_matches.exists():
+            return phrase_matches
+        for word in query.split():
+            villas = villas.filter(self._text_match(word))
+        return villas
+
+    def has_active_filters(self):
+        return self.is_bound and any(
+            value not in (None, '') for name, value in self.cleaned_data.items() if name != 'sort'
+        )

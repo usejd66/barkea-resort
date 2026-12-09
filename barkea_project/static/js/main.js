@@ -1,33 +1,22 @@
 function initVillaFilters() {
+    // Filtrimi bëhet në server (Detyra 16). JS vetëm e bën më të shpejtë për t'u përdorur:
+    // dropdown-et aplikohen sapo ndryshojnë dhe parametrat bosh nuk dalin në URL.
     const form = document.getElementById('villa-filter');
     if (!form) return;
 
-    const cards = Array.from(document.querySelectorAll('[data-villa]'));
-    const noResults = document.getElementById('no-results');
-    const filters = {
-        area: document.getElementById('filter-area'),
-        floors: document.getElementById('filter-floors'),
-        type: document.getElementById('filter-type'),
-    };
-
-    function applyFilters() {
-        let visibleCount = 0;
-        cards.forEach(function (card) {
-            const matches = Object.entries(filters).every(function ([key, filter]) {
-                return !filter || !filter.value || card.dataset[key] === filter.value;
-            });
-            card.hidden = !matches;
-            if (matches) visibleCount += 1;
-        });
-
-        if (noResults) noResults.hidden = visibleCount > 0;
-    }
-
-    Object.values(filters).forEach(function (filter) {
-        if (filter) filter.addEventListener('change', applyFilters);
+    form.addEventListener('change', function (event) {
+        if (event.target.matches('select')) form.requestSubmit();
     });
-    form.addEventListener('reset', function () {
-        window.requestAnimationFrame(applyFilters);
+
+    form.addEventListener('submit', function () {
+        Array.from(form.elements).forEach(function (field) {
+            if (field.name && !field.value.trim()) field.disabled = true;
+        });
+    });
+
+    // Kur faqja rikthehet nga cache (butoni Back), fushat duhet të jenë sërish aktive.
+    window.addEventListener('pageshow', function () {
+        Array.from(form.elements).forEach(function (field) { field.disabled = false; });
     });
 }
 
