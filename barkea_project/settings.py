@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 
 import os
 import secrets
+import sys
 from pathlib import Path
 
 from django.utils.csp import CSP
@@ -294,3 +295,10 @@ LOGGING = {
         'resort': {'handlers': ['console', 'error_file'], 'level': 'INFO'},
     },
 }
+# Gjatë `manage.py test` gabimet e simuluara nuk shkruhen në log-un e vërtetë
+# (testet i kontrollojnë vetë me assertLogs).
+if sys.argv[1:2] == ['test']:
+    LOGGING['handlers']['null'] = {'class': 'logging.NullHandler'}
+    LOGGING['loggers'] = {
+        name: {'handlers': ['null'], 'level': 'INFO', 'propagate': False} for name in ('django', 'resort')
+    }
