@@ -3,7 +3,7 @@ import unicodedata
 
 from django import forms
 from django.core.exceptions import ValidationError
-from django.db.models import Max, Min, Q
+from django.db.models import Q
 
 from .models import ContactRequest, Villa
 
@@ -179,28 +179,30 @@ class VillaFilterForm(forms.Form):
 
     def __init__(self, *args, villas, **kwargs):
         super().__init__(*args, **kwargs)
-        types = (
-            villas.order_by('villa_type__display_order', 'villa_type__name')
-            .values_list('villa_type__slug', 'villa_type__name')
-            .distinct()
-        )
-        self.fields['type'].choices = [('', 'All typologies'), *types]
+        # Detyra 20: një pyetje e vetme për të gjitha opsionet (më parë katër veç e veç).
+        rows = list(villas.order_by().values_list(
+            'villa_type__slug', 'villa_type__name', 'villa_type__display_order',
+            'bedrooms', 'floors', 'area',
+        ))
+        types = sorted({(order, name, slug) for slug, name, order, *_ in rows})
+        self.fields['type'].choices = [('', 'All typologies')] + [(slug, name) for _, name, slug in types]
 
-        bedroom_counts = sorted(set(villas.values_list('bedrooms', flat=True)))
+        bedroom_counts = sorted({row[3] for row in rows})
         self.fields['bedrooms'].choices = [('', 'Any bedrooms')] + [
             (count, f'{count}+ bedrooms') for count in bedroom_counts
         ]
 
-        floor_counts = sorted(set(villas.values_list('floors', flat=True)))
+        floor_counts = sorted({row[4] for row in rows})
         self.fields['floors'].choices = [('', 'Any floors')] + [
             (count, f'{count} floor{"s" if count != 1 else ""}') for count in floor_counts
         ]
 
-        # Placeholder-at tregojnë intervalin real të sipërfaqeve, p.sh. "180" dhe "320".
-        areas = villas.aggregate(smallest=Min('area'), largest=Max('area'))
-        if areas['smallest'] is not None:
-            self.fields['min_area'].widget.attrs['placeholder'] = f"From {areas['smallest']}"
-            self.fields['max_area'].widget.attrs['placeholder'] = f"To {areas['largest']}"
+        # Placeholder-at tregojnë intervalin real të sipërfaqeve, p.sh. "From 180" dhe "To 320".
+        areas = [row[5] for row in rows]
+        if areas:
+            self.fields['min_area'].widget.attrs['placeholder'] = f'From {min(areas)}'
+            self.fields['max_area'].widget.attrs['placeholder'] = f'To {max(areas)}'
+        self.villa_count = len(rows)
 
     def clean(self):
         cleaned_data = super().clean()

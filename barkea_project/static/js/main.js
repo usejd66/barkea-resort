@@ -1,3 +1,25 @@
+function initImageFallback() {
+    // Detyra 17: nëse një foto nuk ngarkohet (skedar i fshirë, lidhje e prishur), shfaq placeholder-in.
+    // Detyra 20: ishte skedar më vete në <head> që bllokonte shfaqjen e faqes; tani ngarkohet bashkë
+    // me main.js në fund të faqes dhe kontrollon edhe fotot që kanë dështuar para se të ngarkohej.
+    const placeholder = document.documentElement.dataset.imageFallback;
+    if (!placeholder) return;
+
+    function useFallback(img) {
+        if (img.dataset.fallbackApplied) return;
+        img.dataset.fallbackApplied = 'true';
+        img.removeAttribute('srcset');
+        img.src = placeholder;
+    }
+
+    document.addEventListener('error', function (event) {
+        if (event.target.tagName === 'IMG') useFallback(event.target);
+    }, true);
+    Array.from(document.images).forEach(function (img) {
+        if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) useFallback(img);
+    });
+}
+
 function initVillaFilters() {
     // Filtrimi bëhet në server (Detyra 16). JS vetëm e bën më të shpejtë për t'u përdorur:
     // dropdown-et aplikohen sapo ndryshojnë dhe parametrat bosh nuk dalin në URL.
@@ -167,18 +189,24 @@ function initHeaderHeight() {
     const header = document.querySelector('header.sticky-top');
     if (!header) return;
 
-    const update = function () {
-        document.documentElement.style.setProperty('--barkea-header-h', `${header.offsetHeight}px`);
+    const setHeight = function (height) {
+        document.documentElement.style.setProperty('--barkea-header-h', `${Math.round(height)}px`);
     };
-    update();
+    // Detyra 20: ResizeObserver e jep lartësinë pa e detyruar shfletuesin të rillogarisë faqen
+    // menjëherë (offsetHeight gjatë ngarkimit shkaktonte "forced reflow").
     if (window.ResizeObserver) {
-        new ResizeObserver(update).observe(header);
+        new ResizeObserver(function (entries) {
+            const box = entries[0].borderBoxSize && entries[0].borderBoxSize[0];
+            setHeight(box ? box.blockSize : header.offsetHeight);
+        }).observe(header);
     } else {
-        window.addEventListener('resize', update);
+        setHeight(header.offsetHeight);
+        window.addEventListener('resize', function () { setHeight(header.offsetHeight); });
     }
 }
 
 function initSiteInteractions() {
+    initImageFallback();
     initHeaderHeight();
     initVillaFilters();
     initGalleryFilters();

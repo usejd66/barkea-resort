@@ -32,7 +32,7 @@ python manage.py migrate
 python manage.py collectstatic --noinput
 ```
 
-`collectstatic` mbledh CSS, JS dhe fotot e projektit te `staticfiles/`, dhe WhiteNoise i shërben ato të kompresuara pa konfigurim shtesë në server.
+`collectstatic` mbledh CSS, JS dhe fotot e projektit te `staticfiles/`, u shton një hash në emër (p.sh. `style.b624a1edde32.css`) dhe i kompreson me Brotli dhe gzip. WhiteNoise i shërben me cache afatgjatë (`immutable`); kur një skedar ndryshon, ndryshon edhe emri, ndaj nuk ka nevojë për `?v=` në template. Pa `collectstatic`, faqja me `DEBUG=False` nuk niset.
 
 Fotot që ngarkohen nga admin-i ruhen te `media/` dhe duhet t'i shërbejë serveri (p.sh. nginx ose "static files mapping" i hostit: `/media/` → dosja `media/`). Nëse hosti nuk e lejon këtë, vendos `DJANGO_SERVE_MEDIA=True`, që Django t'i shërbejë vetë. Kjo zgjidhje është më e ngadaltë, por mjafton për një faqe të vogël.
 
@@ -55,6 +55,15 @@ python manage.py build_responsive_images
 - Gabimet ruhen te `logs/errors.log`, dhe me `DJANGO_ADMINS` dërgohen edhe me email. Vizitori nuk sheh kurrë detaje teknike.
 - Formulari i kontaktit pranon deri në 5 mesazhe në 10 minuta nga e njëjta IP (`CONTACT_RATE_LIMIT`, `CONTACT_RATE_WINDOW`).
 - Header-a sigurie: Content-Security-Policy (pa skripte inline), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`.
+
+## Performanca (Detyra 20)
+
+- Bootstrap 5.3.3 dhe Bootstrap Icons 1.11.3 ruhen te `barkea_project/static/vendor/` dhe nuk merren nga CDN-ja. Para se të ruheshin, skedarët u verifikuan me hash-et SRI zyrtare. U hoq vetëm rreshti `sourceMappingURL`.
+- Fonti i ikonave është i ndarë në dysh: një pjesë 4,9 KB me ikonat që përdor faqja, dhe fonti i plotë, që shkarkohet vetëm kur shfaqet një ikonë tjetër. Kur shton ikona të reja në template, rindërto pjesën e vogël: `pip install -r requirements-dev.txt`, pastaj `python manage.py build_icon_font`.
+- Në `<head>` nuk ka asnjë skript; të gjithë ngarkohen me `defer`.
+- Fotot kanë `srcset` (WebP), `loading="lazy"` poshtë pjesës së dukshme, `fetchpriority="high"` për foton kryesore, dhe `width`/`height` te planimetritë.
+- Pyetjet në databazë janë të kufizuara me teste (`PerformanceOptimizationTests`). Numri i tyre nuk rritet kur shtohen vila (pa N+1).
+- Raporti me matjet para dhe pas është te `docs/Optimization_Report.pdf`.
 
 ## Testimi në shfletues (Detyra 19)
 

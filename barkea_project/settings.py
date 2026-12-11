@@ -19,6 +19,8 @@ from django.utils.csp import CSP
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+# True gjatë `manage.py test`.
+TESTING = sys.argv[1:2] == ['test']
 
 
 def env_bool(name, default=False):
@@ -173,10 +175,15 @@ STORAGES = {
         'BACKEND': 'django.core.files.storage.FileSystemStorage',
     },
     'staticfiles': {
-        # Pre-compresses files (gzip/brotli) during collectstatic.
-        'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage',
+        # Detyra 20: collectstatic kompreson skedarët (Brotli dhe gzip) dhe u shton një hash në emër
+        # (style.3f9a1c2b.css). Kështu shfletuesi i ruan në cache për një kohë të gjatë (10 vjet), dhe kur skedari
+        # ndryshon, emri ndryshon vetë, pa "?v=13" të shkruar me dorë.
+        'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage',
     },
 }
+if TESTING:
+    # Testet nuk kërkojnë `collectstatic`.
+    STORAGES['staticfiles']['BACKEND'] = 'django.contrib.staticfiles.storage.StaticFilesStorage'
 
 
 MEDIA_URL = '/media/'
@@ -237,10 +244,11 @@ X_FRAME_OPTIONS = 'DENY'
 # Asnjë skript inline nuk lejohet, gjë që e bën shumë më të vështirë një sulm XSS.
 SECURE_CSP = {
     'default-src': [CSP.SELF],
-    'script-src': [CSP.SELF, 'https://cdn.jsdelivr.net'],
+    # Detyra 20: Bootstrap ruhet në projekt, ndaj nuk lejohet asnjë server tjetër për skripte.
+    'script-src': [CSP.SELF],
     # Bootstrap dhe admin-i përdorin atribute style="", prandaj stilet inline lejohen.
-    'style-src': [CSP.SELF, CSP.UNSAFE_INLINE, 'https://cdn.jsdelivr.net'],
-    'font-src': [CSP.SELF, 'https://cdn.jsdelivr.net'],
+    'style-src': [CSP.SELF, CSP.UNSAFE_INLINE],
+    'font-src': [CSP.SELF],
     'img-src': [CSP.SELF, 'data:'],
     'frame-src': ['https://www.google.com', 'https://maps.google.com'],
     'connect-src': [CSP.SELF],
@@ -297,7 +305,7 @@ LOGGING = {
 }
 # Gjatë `manage.py test` gabimet e simuluara nuk shkruhen në log-un e vërtetë
 # (testet i kontrollojnë vetë me assertLogs).
-if sys.argv[1:2] == ['test']:
+if TESTING:
     LOGGING['handlers']['null'] = {'class': 'logging.NullHandler'}
     LOGGING['loggers'] = {
         name: {'handlers': ['null'], 'level': 'INFO', 'propagate': False} for name in ('django', 'resort')

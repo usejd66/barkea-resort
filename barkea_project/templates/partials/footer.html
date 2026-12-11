@@ -4,13 +4,13 @@
             <a href="{% url 'home' %}" class="fw-bold fs-4 text-white text-decoration-none">Barkea</a>
             <ul class="list-inline mb-0 small">
                 {% for item in nav_items %}
-                <li class="list-inline-item{% if not forloop.first %} ms-2{% endif %}"><a href="{{ item.url }}" class="text-white-50 text-decoration-none">{{ item.label }}</a></li>
+                <li class="list-inline-item me-0"><a href="{{ item.url }}" class="footer-link">{{ item.label }}</a></li>
                 {% endfor %}
-                <li class="list-inline-item ms-2"><a href="{% url 'contact' %}" class="text-white-50 text-decoration-none">Contact</a></li>
+                <li class="list-inline-item me-0"><a href="{% url 'contact' %}" class="footer-link">Contact</a></li>
             </ul>
-            <div class="d-flex gap-3">
+            <div class="d-flex gap-1">
                 {% for link in social_links %}
-                <a href="{{ link.url }}" class="text-white-50" aria-label="{{ link.label }}"><i class="bi {{ link.icon }} fs-5" aria-hidden="true"></i></a>
+                <a href="{{ link.url }}" class="footer-social" aria-label="{{ link.label }}"><i class="bi {{ link.icon }} fs-5" aria-hidden="true"></i></a>
                 {% endfor %}
             </div>
         </div>

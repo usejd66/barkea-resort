@@ -49,11 +49,6 @@ h1, h2, h3, h4, h5, h6 {
     --bs-nav-link-hover-color: var(--barkea-primary-dark);
 }
 
-.form-check-input:checked {
-    background-color: var(--barkea-primary);
-    border-color: var(--barkea-primary);
-}
-
 .btn-outline-primary {
     --bs-btn-color: var(--barkea-primary);
     --bs-btn-border-color: var(--barkea-primary);
@@ -478,4 +473,36 @@ main > section.error-page h1 {
 /* The 500 page has no footer, so it fills everything below the header. */
 main > section.error-page-standalone {
     min-height: calc(100vh - 4.5rem);
+}
+
+/* Detyra 20: accessibility (Lighthouse / WCAG AA).
+   Bootstrap's grey text (#6c757d) is below the 4.5:1 contrast ratio on the sand backgrounds,
+   and text-white-50 in the footer is below it on the dark green. */
+.text-secondary,
+.text-muted {
+    color: #545b57 !important;
+}
+
+/* Footer links: readable contrast and a touch target of at least 24x24px (WCAG 2.2). */
+.footer-link {
+    display: inline-block;
+    padding: 0.35rem 0.5rem;
+    color: rgba(255, 255, 255, 0.82);
+    text-decoration: none;
+}
+
+.footer-social {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+    color: rgba(255, 255, 255, 0.82);
+}
+
+.footer-link:hover,
+.footer-link:focus-visible,
+.footer-social:hover,
+.footer-social:focus-visible {
+    color: #fff;
 }

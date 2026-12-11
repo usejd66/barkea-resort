@@ -35,7 +35,7 @@
                 <div class="home-stat">
                     <i class="bi {{ stat.icon }} home-stat-icon d-lg-none" aria-hidden="true"></i>
                     <div class="h4 fw-bold mb-0">{{ stat.value }}</div>
-                    <div class="small opacity-75">{{ stat.label }}</div>
+                    <div class="small">{{ stat.label }}</div>
                 </div>
             </div>
             {% endfor %}
@@ -51,7 +51,7 @@
                 <h2 class="fw-bold mb-3">About the Project</h2>
                 <p class="text-secondary fs-5 mb-3">Barkea Resort is a unique residential complex that combines modern architecture, nature and comfort, offering a high standard of living in one of the most peaceful areas near Tirana.</p>
                 <p class="text-secondary mb-4">Every villa is designed with its own private plot, garden and parking space, so you can enjoy privacy and fresh air while staying close to the city.</p>
-                <a href="{% url 'about' %}" class="btn btn-primary btn-lg rounded-3 px-4">Learn More <i class="bi bi-arrow-right"></i></a>
+                <a href="{% url 'about' %}" class="btn btn-primary btn-lg rounded-3 px-4">Learn More<span class="visually-hidden"> about the project</span> <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
             </div>
             <div class="col-lg-5">
                 <div class="ratio ratio-16x9">

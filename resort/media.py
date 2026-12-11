@@ -173,6 +173,28 @@ def image_source(uploaded, static_path):
     return ''
 
 
+@lru_cache(maxsize=256)
+def _static_dimensions(path):
+    with Image.open(finders.find(path)) as image:
+        return image.size
+
+
+def image_dimensions(uploaded, static_path):
+    """(gjerësia, lartësia) e fotos që shfaqet, për atributet width/height të <img>.
+
+    Detyra 20: me këto atribute shfletuesi rezervon hapësirën para se fotoja të ngarkohet,
+    ndaj faqja nuk "kërcen" (Cumulative Layout Shift).
+    """
+    try:
+        if uploaded_file_exists(uploaded):
+            return uploaded.width, uploaded.height
+        if static_exists(static_path):
+            return _static_dimensions(static_path)
+    except (OSError, ValueError):
+        logger.warning('Could not read image size for %s', uploaded or static_path)
+    return None
+
+
 def has_image(uploaded, static_path):
     return uploaded_file_exists(uploaded) or static_exists(static_path)
 

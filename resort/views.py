@@ -11,7 +11,7 @@ from django.shortcuts import redirect, render
 from django.template import loader
 
 from .forms import ContactRequestForm, VillaFilterForm
-from .media import has_image, image_source, image_url
+from .media import has_image, image_dimensions, image_source, image_url
 from .models import GalleryImage, Villa
 
 logger = logging.getLogger(__name__)
@@ -65,18 +65,18 @@ def _villa_data(villa):
         data[f'plan_{floor}'] = has_image(uploaded, static_path)
         data[f'plan_{floor}_url'] = image_url(uploaded, static_path) if data[f'plan_{floor}'] else ''
         data[f'plan_{floor}_source'] = image_source(uploaded, static_path)
+        data[f'plan_{floor}_size'] = image_dimensions(uploaded, static_path) if data[f'plan_{floor}'] else None
     return data
 
 
 def _rooms_range(villas):
-    """P.sh. '3+1 to 6+1', nga vila me më pak dhe me më shumë dhoma gjumi."""
-    by_bedrooms = villas.order_by('bedrooms', 'display_order')
-    smallest, largest = by_bedrooms.first(), by_bedrooms.last()
-    if smallest is None:
+    """P.sh. '3+1 to 6+1', nga vila me më pak dhe me më shumë dhoma gjumi (një pyetje)."""
+    rooms = list(villas.order_by('bedrooms', 'display_order').values_list('rooms', flat=True))
+    if not rooms:
         return ''
-    if smallest.rooms == largest.rooms:
-        return smallest.rooms
-    return f'{smallest.rooms} to {largest.rooms}'
+    if rooms[0] == rooms[-1]:
+        return rooms[0]
+    return f'{rooms[0]} to {rooms[-1]}'
 
 
 def _key_facts(villas, rooms_range):
@@ -140,7 +140,7 @@ def villas_view(request):
         'villas': villas,
         'filter_form': form,
         'filters_active': form.has_active_filters(),
-        'total_villas': published.count(),
+        'total_villas': form.villa_count,
     })
 
 

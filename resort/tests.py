@@ -501,7 +501,7 @@ class DynamicTemplatesTests(SiteTestCase):
         self.assertContains(response, '<a class="nav-link active" href="/gallery/" aria-current="page">Gallery</a>', html=True)
         self.assertContains(response, '<a class="nav-link" href="/villas/">Villas</a>', html=True)
         # Footer uses the same list
-        self.assertContains(response, 'href="/location/" class="text-white-50 text-decoration-none">Location</a>')
+        self.assertContains(response, 'href="/location/" class="footer-link">Location</a>')
 
     def test_home_key_facts_are_calculated_from_published_villas(self):
         _make_villa('Grand Villa', area=500, bedrooms=8, rooms='8+1')
@@ -773,7 +773,7 @@ class StaticMediaConfigTests(SiteTestCase):
     def test_pages_replace_images_that_fail_to_load(self):
         response = self.client.get('/')
         self.assertContains(response, 'data-image-fallback="/static/image/placeholder.svg"')
-        self.assertContains(response, 'src="/static/js/image-fallback.js')
+        self.assertContains(response, 'src="/static/js/main.js"')
 
     # --- Validimi ------------------------------------------------------------------------
 
@@ -1065,3 +1065,65 @@ class SecurityValidationTests(SiteTestCase):
             self.assertIn(entry, ignored)
         settings_source = (root / 'barkea_project' / 'settings.py').read_text()
         self.assertNotIn('django-insecure-', settings_source.replace("startswith('django-insecure')", ''))
+
+
+class PerformanceOptimizationTests(SiteTestCase):
+    """Detyra 20: pyetjet në databazë, burimet e jashtme dhe atributet e fotove."""
+
+    QUERY_BUDGET = {'/': 6, '/villas/': 4, '/villas/vile-lunder/': 3, '/gallery/': 1, '/contact/': 2, '/about/': 0}
+
+    def test_pages_stay_within_query_budget(self):
+        for url, budget in self.QUERY_BUDGET.items():
+            with self.subTest(url=url), self.assertNumQueries(budget):
+                self.client.get(url)
+
+    def test_query_count_does_not_grow_with_more_villas(self):
+        """Pa problemin N+1: 10 vila më shumë nuk shtojnë asnjë pyetje."""
+        feature = Feature.objects.first()
+        for i in range(10):
+            villa = _make_villa(f'Extra Villa {i}', area=200 + i, bedrooms=3 + i % 3, rooms=f'{3 + i % 3}+1')
+            villa.features.add(feature)
+            GalleryImage.objects.create(villa=villa, alt_text=f'Extra {i}', category=GalleryImage.Category.EXTERIOR)
+
+        for url in ('/', '/villas/', '/villas/?q=villa&bedrooms=4', '/gallery/'):
+            with self.subTest(url=url):
+                budget = self.QUERY_BUDGET.get(url.split('?')[0], 5)
+                with self.assertNumQueries(budget + (1 if '?' in url else 0)):
+                    self.client.get(url)
+
+    def test_no_third_party_scripts_or_styles(self):
+        import re
+
+        for url in ('/', '/villas/', '/contact/'):
+            with self.subTest(url=url):
+                html = self.client.get(url).content.decode()
+                external = re.findall(r'<(?:script|link)[^>]+(?:src|href)="(https?://[^"]+)"', html)
+                self.assertEqual(external, [])
+                self.assertIn('/static/vendor/bootstrap/bootstrap.min.css', html)
+                self.assertNotIn('?v=', html)
+
+    def test_floor_plans_have_width_and_height(self):
+        response = self.client.get('/villas/vile-lunder/')
+        self.assertRegex(response.content.decode(), r'<img[^>]+width="\d+" height="\d+"[^>]+alt="Vile - lunder Ground Floor Plan"')
+
+    def test_render_blocking_head_has_no_scripts(self):
+        html = self.client.get('/').content.decode()
+        head = html.split('</head>')[0]
+        self.assertNotIn('<script', head)
+
+    def test_descriptive_link_text(self):
+        self.assertContains(self.client.get('/'), 'Learn More<span class="visually-hidden"> about the project</span>')
+
+    def test_every_icon_is_covered_by_the_split_icon_font(self):
+        css = open(finders.find('vendor/bootstrap-icons/bootstrap-icons.min.css')).read()
+        faces = [part.split('}')[0] for part in css.split('@font-face{')[1:]]
+        self.assertEqual(len(faces), 2)
+        covered = []
+        for face in faces:
+            for item in face.split('unicode-range:')[1].split(','):
+                first, _, last = item.removeprefix('U+').partition('-')
+                covered += range(int(first, 16), int(last or first, 16) + 1)
+        self.assertEqual(len(covered), len(set(covered)))  # asnjë ikonë në të dy fontet
+        icons = {int(part[:4], 16) for part in css.split('content:"\\')[1:]}
+        self.assertEqual(icons - set(covered), set())
+        self.assertIsNotNone(finders.find('vendor/bootstrap-icons/fonts/bootstrap-icons-used.woff2'))
