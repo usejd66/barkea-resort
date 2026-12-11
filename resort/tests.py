@@ -1127,3 +1127,15 @@ class PerformanceOptimizationTests(SiteTestCase):
         icons = {int(part[:4], 16) for part in css.split('content:"\\')[1:]}
         self.assertEqual(icons - set(covered), set())
         self.assertIsNotNone(finders.find('vendor/bootstrap-icons/fonts/bootstrap-icons-used.woff2'))
+
+    def test_urls_load_before_collectstatic(self):
+        """Te një host i ri `migrate` dhe `check` ekzekutohen para `collectstatic`."""
+        import importlib
+
+        from barkea_project import urls
+
+        with mock.patch('django.contrib.staticfiles.storage.staticfiles_storage.url', side_effect=ValueError):
+            importlib.reload(urls)
+        self.assertRedirects(
+            self.client.get('/favicon.ico'), '/static/favicon.svg', fetch_redirect_response=False,
+        )

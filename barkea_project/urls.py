@@ -1,18 +1,25 @@
 from django.conf import settings
 from django.contrib import admin
 from django.templatetags.static import static
+from django.shortcuts import redirect
 from django.urls import include, path, re_path
-from django.views.generic.base import RedirectView
 from django.views.static import serve
 
 from resort import views as resort_views
+
+
+def favicon(request):
+    # Adresa llogaritet kur vjen kërkesa: gjatë importit `collectstatic` mund të mos jetë bërë ende,
+    # dhe komandat `migrate` e `check` do të dështonin te një host i ri.
+    return redirect(static('favicon.svg'))
+
 
 urlpatterns = [
     # Adresa e admin-it mund të ndryshohet me DJANGO_ADMIN_URL, që të mos jetë e parashikueshme.
     path(settings.ADMIN_URL, admin.site.urls),
     path('', include('resort.urls')),
     # Disa shfletues e kërkojnë /favicon.ico direkt, edhe pa <link rel="icon">.
-    path('favicon.ico', RedirectView.as_view(url=static('favicon.svg'), permanent=True)),
+    path('favicon.ico', favicon),
 ]
 
 # Shërben skedarët e ngarkuar (media) në zhvillim, ose kur hosti nuk mund t'i shërbejë vetë.

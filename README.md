@@ -133,4 +133,4 @@ Rezultatet ruhen te `qa/results.json`. Gabimet e gjetura, me hapat e riprodhimit
 python manage.py test
 ```
 
-93 teste kontrollojnë faqet, kërkimin, formularin, fotot, sigurinë dhe numrin e pyetjeve në databazë.
+94 teste kontrollojnë faqet, kërkimin, formularin, fotot, sigurinë dhe numrin e pyetjeve në databazë.
