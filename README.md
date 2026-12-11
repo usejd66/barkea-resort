@@ -1,23 +1,69 @@
 # Barkea Resort
 
-Website-i i Barkea Resort është ndërtuar me Django, HTML, CSS, JavaScript dhe Bootstrap.
+Website dinamik për Barkea Resort, një kompleks vilash në Lundër / Farkë, Tiranë. Vilat, fotot, karakteristikat dhe kërkesat e klientëve menaxhohen nga paneli i administrimit, pa ndryshuar kodin.
+
+**Teknologjitë:** Python, Django 6.1, HTML, CSS, JavaScript, Bootstrap 5.3, SQLite (zhvillim), WhiteNoise, Pillow.
+
+## Çfarë bën
+
+- Faqet Home, About, Villas, Gallery, Location dhe Contact, responsive për celular, tablet dhe desktop
+- Faqe më vete për çdo vilë, me karakteristika, planimetri dhe foto
+- Kërkim, filtrim dhe renditje e vilave, me adresë që mund të ndahet
+- Formular kontakti me validim, mbrojtje nga spam-i dhe lidhje me vilën që intereson klientin
+- Panel administrimi për vilat, tipologjitë, karakteristikat, galerinë dhe kërkesat
+
+## Dokumentet
+
+| Dokumenti | Përmbajtja |
+|---|---|
+| `docs/Technical_Documentation.pdf` | Struktura, databaza, funksionalitetet, problemet e zgjidhura, rekomandimet |
+| `docs/Final_Presentation.pptx` / `.pdf` | Prezantimi i projektit |
+| `docs/Security_Checklist.pdf` | Kontrollet e sigurisë |
+| `docs/Optimization_Report.pdf` | Performanca para dhe pas |
+| `qa/Bug_Report.xlsx` | Gabimet e gjetura dhe testimi në shfletues |
+
+## Struktura
+
+```
+barkea_project/       settings, URL-të kryesore
+  templates/          faqet HTML; partials/ ka pjesët e përbashkëta
+  static/             CSS, JavaScript, fotot e projektit, Bootstrap (vendor/)
+resort/               aplikacioni: models, views, forms, admin, media, testet
+  management/commands komandat për kopjet e fotove dhe fontin e ikonave
+  migrations/         databaza dhe përmbajtja fillestare (4 vila, 14 foto)
+qa/                   testi në shfletues dhe Bug_Report.xlsx
+docs/                 dokumentet
+```
 
 ## Nisja lokale
 
-Kërkohet Python dhe pip. Krijo një mjedis virtual dhe instalo varësitë:
+Kërkohet Python 3.12 ose më i ri.
+
+macOS / Linux:
 
 ```sh
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-```
-
-Në Windows aktivizo mjedisin me `.venv\Scripts\activate`. Për zhvillim lokal, vendos `DJANGO_DEBUG=True`, pastaj ekzekuto:
-
-```sh
+export DJANGO_DEBUG=True
 python manage.py migrate
+python manage.py createsuperuser
 python manage.py runserver
 ```
+
+Windows (PowerShell):
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+$env:DJANGO_DEBUG = "True"
+python manage.py migrate
+python manage.py createsuperuser
+python manage.py runserver
+```
+
+Faqja hapet te http://127.0.0.1:8000 dhe paneli i administrimit te http://127.0.0.1:8000/admin/. Komanda `migrate` krijon databazën bashkë me vilat dhe fotot fillestare.
 
 Pa `DJANGO_DEBUG=True`, aplikacioni kërkon `DJANGO_SECRET_KEY`. Në prodhim vendos gjithashtu `DJANGO_ALLOWED_HOSTS` si listë hostesh të ndara me presje dhe, kur nevojitet, `DJANGO_CSRF_TRUSTED_ORIGINS` si listë origjinash HTTPS të ndara me presje. Mos përdor vlerën e zhvillimit në prodhim. Pasi hosti të jetë konfiguruar për HTTPS, aktivizo `DJANGO_SECURE_SSL_REDIRECT=True` dhe vendos `DJANGO_HSTS_SECONDS` sipas politikës së hostit.
 
@@ -86,3 +132,5 @@ Rezultatet ruhen te `qa/results.json`. Gabimet e gjetura, me hapat e riprodhimit
 ```sh
 python manage.py test
 ```
+
+93 teste kontrollojnë faqet, kërkimin, formularin, fotot, sigurinë dhe numrin e pyetjeve në databazë.
